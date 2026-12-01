@@ -203,7 +203,11 @@ export default function Dashboard({ liveTick }) {
           <KpiCard
             title="Eligible Students"
             value={loading ? '—' : overview?.total_eligible ?? 0}
-            subtitle="Live cohort"
+            subtitle={
+              overview?.total_students != null
+                ? `of ${overview.total_students} total students`
+                : 'Live cohort'
+            }
             icon={Users}
             colorClass="bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400"
           />

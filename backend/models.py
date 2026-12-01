@@ -66,11 +66,11 @@ class StudentRecordCreate(BaseModel):
     cgpa: float = Field(..., ge=0.0, le=10.0)
     tenth_percent: float = Field(..., ge=0.0, le=100.0)
     twelfth_percent: float = Field(..., ge=0.0, le=100.0)
-    active_backlogs: int = Field(0, ge=0, le=15)
-    internships_count: int = Field(0, ge=0, le=15)
+    active_backlogs: int = Field(0, ge=0, le=30)
+    internships_count: int = Field(0, ge=0, le=30)
     projects_count: int = Field(1, ge=0, le=30)
     coding_score: float = Field(..., ge=0.0, le=100.0)
-    skills: str = Field(..., min_length=1)
+    skills: str = ""
     placement_status: bool = False
     company_name: str = "None"
     company_tier: str = "None"
@@ -79,9 +79,9 @@ class StudentRecordCreate(BaseModel):
 
 class StudentPredictRequest(BaseModel):
     cgpa: float = Field(..., ge=0.0, le=10.0)
-    backlogs: int = Field(..., ge=0, le=10)
-    internships: int = Field(..., ge=0, le=10)
-    projects: int = Field(..., ge=0, le=20)
+    backlogs: int = Field(..., ge=0, le=30)
+    internships: int = Field(..., ge=0, le=30)
+    projects: int = Field(..., ge=0, le=30)
     coding_score: float = Field(..., ge=0.0, le=100.0)
     branch: str
     skills: List[str]
@@ -110,6 +110,9 @@ class StudentPredictResponse(BaseModel):
     matched_skills: List[str]
     missing_recommended_skills: List[SkillImpactItem]
     feature_importances: List[FeatureImportanceItem]
+    eligible: bool = True
+    eligibility_reasons: List[str] = []
+    target_tier: str = "Tier-1 Product"
 
 
 class StudentRecordOut(BaseModel):

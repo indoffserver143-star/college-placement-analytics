@@ -14,15 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { adminAPI } from '../services/api';
+import { BRANCH_CURRICULUM } from '../data/curriculum';
 
 const BRANCHES = ['CSE', 'IT', 'ECE', 'EEE', 'MECH'];
 const CLASSES = ['1st Year', '2nd Year', '3rd Year', '4th Year'];
 const SECTIONS = ['A', 'B', 'C'];
-const ALL_SKILLS = [
-  'Python', 'Java', 'C++', 'React', 'Node.js', 'SQL',
-  'Machine Learning', 'AWS', 'Docker', 'Data Structures',
-  'Power BI', 'System Design',
-];
 
 const EMPTY_FORM = {
   student_id: '',
@@ -132,7 +128,7 @@ export default function AdminPortal({ liveTick }) {
       internships_count: r.internships_count,
       projects_count: r.projects_count,
       coding_score: r.coding_score,
-      skills: r.skills ? r.skills.split(',').map((s) => s.trim()).filter(Boolean) : ['Python'],
+      skills: r.skills ? r.skills.split(',').map((s) => s.trim()).filter(Boolean) : [],
       placement_status: Boolean(r.placement_status),
       company_name: r.company_name || 'None',
       company_tier: r.company_tier || 'None',
@@ -145,10 +141,6 @@ export default function AdminPortal({ liveTick }) {
   const handleSaveStudent = async (e) => {
     e.preventDefault();
     setFormError('');
-    if (form.skills.length === 0) {
-      setFormError('Please select at least one technical skill.');
-      return;
-    }
     setSaving(true);
     try {
       const payload = {
@@ -715,29 +707,29 @@ export default function AdminPortal({ liveTick }) {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Backlogs</label>
+                  <label className="block font-semibold mb-1">Backlogs (0–30)</label>
                   <input
                     type="number"
                     min="0"
-                    max="15"
+                    max="30"
                     value={form.active_backlogs}
                     onChange={(e) => setForm({ ...form, active_backlogs: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Internships</label>
+                  <label className="block font-semibold mb-1">Internships (0–30)</label>
                   <input
                     type="number"
                     min="0"
-                    max="15"
+                    max="30"
                     value={form.internships_count}
                     onChange={(e) => setForm({ ...form, internships_count: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Projects</label>
+                  <label className="block font-semibold mb-1">Projects (0–30)</label>
                   <input
                     type="number"
                     min="0"
@@ -749,29 +741,62 @@ export default function AdminPortal({ liveTick }) {
                 </div>
               </div>
 
-              {/* Section 4: Skills */}
-              <div>
-                <label className="block font-semibold mb-1.5">Technical Skills *</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {ALL_SKILLS.map((sk) => {
-                    const active = form.skills.includes(sk);
-                    return (
-                      <button
-                        key={sk}
-                        type="button"
-                        onClick={() => toggleFormSkill(sk)}
-                        className={`px-2.5 py-1 rounded-lg border transition ${
-                          active
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
-                        }`}
-                      >
-                        {sk}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* Section 4: Branch Core Subjects & Secondary Skills */}
+              {(() => {
+                const curr = BRANCH_CURRICULUM[form.branch] || BRANCH_CURRICULUM.CSE;
+                return (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className="block font-semibold mb-1.5 text-indigo-600 dark:text-indigo-400">
+                        Primary {form.branch} Core Subjects & Skills
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {curr.coreSkills.map((sk) => {
+                          const active = form.skills.includes(sk);
+                          return (
+                            <button
+                              key={sk}
+                              type="button"
+                              onClick={() => toggleFormSkill(sk)}
+                              className={`px-2.5 py-1 rounded-lg border transition ${
+                                active
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {sk}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1.5 text-slate-600 dark:text-slate-400">
+                        Secondary Software & Tools
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {curr.secondarySkills.map((sk) => {
+                          const active = form.skills.includes(sk);
+                          return (
+                            <button
+                              key={sk}
+                              type="button"
+                              onClick={() => toggleFormSkill(sk)}
+                              className={`px-2.5 py-1 rounded-lg border transition ${
+                                active
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                              }`}
+                            >
+                              {sk}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Section 5: Placement Status */}
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 space-y-3">

@@ -22,7 +22,8 @@ from models import (
     StudentRecordCreate,
 )
 from seed_data import seed_database, ALL_SKILLS
-from ml_pipeline import load_artifacts, predict_student_profile, train_models
+from branch_curriculum import get_branch_core_skills
+from ml_pipeline import _parse_skills, load_artifacts, predict_student_profile, train_models
 
 
 # ==========================================
@@ -280,7 +281,7 @@ async def upload_csv(file: UploadFile = File(...), db: Session = Depends(get_db)
     df["company_name"] = df["company_name"].fillna("None").astype(str)
     df["company_tier"] = df["company_tier"].fillna("None").astype(str)
     df["ctc_lpa"] = pd.to_numeric(df["ctc_lpa"], errors="coerce").fillna(0.0)
-    df["skills"] = df["skills"].fillna("Python").astype(str)
+    df["skills"] = df["skills"].fillna("").astype(str)
     if "class_year" not in df.columns:
         df["class_year"] = "4th Year"
     else:
@@ -576,7 +577,6 @@ def _get_filtered_df(
     branch: Optional[str] = None,
     class_year: Optional[str] = None,
     section: Optional[str] = None,
-    tier: Optional[str] = None,
 ) -> pd.DataFrame:
     query = db.query(StudentRecord)
     if year and year != 0:
@@ -587,8 +587,6 @@ def _get_filtered_df(
         query = query.filter(StudentRecord.class_year == class_year)
     if section and section != "All":
         query = query.filter(StudentRecord.section == section)
-    if tier and tier != "All":
-        query = query.filter(StudentRecord.company_tier == tier)
 
     rows = query.all()
     if not rows:
@@ -625,6 +623,19 @@ def _get_filtered_df(
     ])
 
 
+def _eligible_count(df: pd.DataFrame) -> int:
+    if df.empty:
+        return 0
+    return int(((df["active_backlogs"] == 0) & (df["cgpa"] >= 6.0)).sum())
+
+
+def _placed_for_tier(df: pd.DataFrame, tier: Optional[str] = None) -> pd.DataFrame:
+    placed_df = df[df["placement_status"] == True]
+    if tier and tier != "All":
+        placed_df = placed_df[placed_df["company_tier"] == tier]
+    return placed_df
+
+
 @analytics_router.get("/overview")
 def analytics_overview(
     year: Optional[int] = Query(None),
@@ -634,11 +645,13 @@ def analytics_overview(
     tier: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
-    df = _get_filtered_df(db, year, branch, class_year, section, tier)
-    total_eligible = int(len(df))
+    df = _get_filtered_df(db, year, branch, class_year, section)
+    total_students = int(len(df))
+    total_eligible = _eligible_count(df)
     last_updated = datetime.now(timezone.utc).isoformat()
-    if total_eligible == 0:
+    if total_students == 0:
         return {
+            "total_students": 0,
             "total_eligible": 0,
             "total_placed": 0,
             "placement_rate": 0.0,
@@ -649,9 +662,10 @@ def analytics_overview(
             "last_updated": last_updated,
         }
 
-    placed_df = df[df["placement_status"] == True]
+    placed_df = _placed_for_tier(df, tier)
     total_placed = int(len(placed_df))
-    placement_rate = round((total_placed / total_eligible) * 100.0, 1)
+    denom = total_eligible if total_eligible > 0 else total_students
+    placement_rate = round(min(100.0, (total_placed / denom) * 100.0), 1) if denom > 0 else 0.0
 
     if total_placed > 0:
         avg_ctc = round(float(placed_df["ctc_lpa"].mean()), 2)
@@ -666,6 +680,7 @@ def analytics_overview(
         top_recruiter = "N/A"
 
     return {
+        "total_students": total_students,
         "total_eligible": total_eligible,
         "total_placed": total_placed,
         "placement_rate": placement_rate,
@@ -686,7 +701,7 @@ def analytics_charts(
     tier: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
-    df = _get_filtered_df(db, year, branch, class_year, section, tier)
+    df = _get_filtered_df(db, year, branch, class_year, section)
     if df.empty:
         return {
             "branch_stats": [],
@@ -698,8 +713,9 @@ def analytics_charts(
 
     branch_stats = []
     for b, grp in df.groupby("branch"):
-        placed_grp = grp[grp["placement_status"] == True]
-        rate = round((len(placed_grp) / len(grp)) * 100.0, 1)
+        placed_grp = _placed_for_tier(grp, tier)
+        elig = _eligible_count(grp) or len(grp)
+        rate = round(min(100.0, (len(placed_grp) / elig) * 100.0), 1) if elig > 0 else 0.0
         avg_ctc = round(float(placed_grp["ctc_lpa"].mean()), 2) if len(placed_grp) > 0 else 0.0
         branch_stats.append({
             "branch": b,
@@ -712,8 +728,9 @@ def analytics_charts(
 
     yearly_trends = []
     for y, grp in df.groupby("batch_year"):
-        placed_grp = grp[grp["placement_status"] == True]
-        rate = round((len(placed_grp) / len(grp)) * 100.0, 1)
+        placed_grp = _placed_for_tier(grp, tier)
+        elig = _eligible_count(grp) or len(grp)
+        rate = round(min(100.0, (len(placed_grp) / elig) * 100.0), 1) if elig > 0 else 0.0
         avg_ctc = round(float(placed_grp["ctc_lpa"].mean()), 2) if len(placed_grp) > 0 else 0.0
         yearly_trends.append({
             "year": int(y),
@@ -723,7 +740,7 @@ def analytics_charts(
         })
     yearly_trends.sort(key=lambda x: x["year"])
 
-    placed_df = df[df["placement_status"] == True]
+    placed_df = _placed_for_tier(df, tier)
     cgpa_vs_ctc = [
         {
             "cgpa": round(float(r["cgpa"]), 2),
@@ -736,15 +753,17 @@ def analytics_charts(
     ]
 
     skill_records = []
-    for sk in ALL_SKILLS:
-        mask = placed_df["skills"].str.contains(sk, case=False, na=False, regex=False)
-        matched = placed_df[mask]
-        if len(matched) > 0:
-            skill_records.append({
-                "skill": sk,
-                "count": int(len(matched)),
-                "avg_ctc": round(float(matched["ctc_lpa"].mean()), 2),
-            })
+    if not placed_df.empty:
+        parsed_placed_skills = placed_df["skills"].apply(_parse_skills)
+        for sk in ALL_SKILLS:
+            mask = parsed_placed_skills.apply(lambda lst: sk in lst)
+            matched = placed_df[mask]
+            if len(matched) > 0:
+                skill_records.append({
+                    "skill": sk,
+                    "count": int(len(matched)),
+                    "avg_ctc": round(float(matched["ctc_lpa"].mean()), 2),
+                })
     skill_records.sort(key=lambda x: x["count"], reverse=True)
     top_skills = skill_records[:12]
 
@@ -818,8 +837,17 @@ def lookup_student(student_id: str, db: Session = Depends(get_db)):
     if not record:
         raise HTTPException(status_code=404, detail=f"No student found with ID '{sid}'.")
 
-    skills_list = [s.strip() for s in record.skills.split(",") if s.strip()]
-    target_tier = record.company_tier if record.company_tier in ("Tier-1 Product", "Tier-2 Service", "Core") else "Tier-1 Product"
+    skills_list = _parse_skills(record.skills)
+    branch_core = set(get_branch_core_skills(record.branch))
+    core_hits = sum(1 for s in skills_list if s in branch_core)
+    if record.company_tier in ("Tier-1 Product", "Tier-2 Service", "Core"):
+        target_tier = record.company_tier
+    elif record.branch in ("CSE", "IT") and record.cgpa >= 7.5 and record.coding_score >= 70.0 and len(skills_list) >= 4:
+        target_tier = "Tier-1 Product"
+    elif record.branch in ("ECE", "EEE", "MECH") and core_hits >= 2:
+        target_tier = "Core"
+    else:
+        target_tier = "Tier-2 Service"
 
     ml_insights = predict_student_profile(
         cgpa=record.cgpa,
